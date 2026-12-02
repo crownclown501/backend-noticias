@@ -118,6 +118,63 @@ let ultimaActualizacion = 0;
 let promesaActualizacion = null;
 const TIEMPO_EXPIRACION = 12 * 60 * 60 * 1000;
 
+function normalizarTexto(texto = '') {
+  return texto
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function obtenerTokensClave(titulo = '') {
+  const stopwords = new Set([
+    'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas',
+    'de', 'del', 'al', 'en', 'y', 'o', 'u', 'a', 'para', 'por',
+    'con', 'sin', 'sobre', 'entre', 'tras', 'ante', 'bajo', 'hacia',
+    'que', 'se', 'su', 'sus', 'es', 'son', 'fue', 'fueron', 'ha', 'han'
+  ]);
+
+  return new Set(
+    normalizarTexto(titulo)
+      .split(' ')
+      .filter((palabra) => palabra.length > 2 && !stopwords.has(palabra))
+  );
+}
+
+function calcularSimilitudTitulos(tituloA, tituloB) {
+  const tokensA = obtenerTokensClave(tituloA);
+  const tokensB = obtenerTokensClave(tituloB);
+
+  if (tokensA.size === 0 || tokensB.size === 0) return 0;
+
+  let interseccion = 0;
+  for (const token of tokensA) {
+    if (tokensB.has(token)) interseccion++;
+  }
+
+  const union = new Set([...tokensA, ...tokensB]).size;
+  return union === 0 ? 0 : interseccion / union;
+}
+
+function esNoticiaDeMexico(item) {
+  if (Array.isArray(item.country) && item.country.length > 0) {
+    const paises = item.country.map((c) => String(c).toLowerCase());
+    const esMx = paises.some((c) => c === 'mexico' || c === 'mx');
+    if (!esMx) return false;
+  } else if (typeof item.country === 'string' && item.country.trim() !== '') {
+    const pais = item.country.toLowerCase();
+    if (pais !== 'mexico' && pais !== 'mx') return false;
+  }
+
+  const excluirExtranjero =
+    /\b(espana|madrid|aeat|sunat|dian|afip|arca|sri|irs|euro|euros|colombia|bogota|argentina|buenos aires|chile|santiago|peru|lima|venezuela|caracas|ecuador|uruguay|bolivia|union europea|bce)\b/i;
+
+  const texto = `${item.title || ''} ${item.description || ''}`;
+  return !excluirExtranjero.test(texto);
+}
+
 async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
@@ -142,22 +199,43 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
-  const excluirExtranjero = /\b(españa|madrid|aeat|sunat|dian|irs|euro|euros|colombia|argentina|chile|perú|venezuela)\b/i;
+  const noticiasFiltradas = [];
+  const urlsVistas = new Set();
+  let indiceImagen = 0;
 
-  return (data.results || [])
-    .filter(item => {
-      if (!item.title || !item.description || item.description.length <= 40) return false;
-      const texto = `${item.title} ${item.description}`;
-      return !excluirExtranjero.test(texto);
-    })
-    .map((item, index) => ({
+  for (const item of data.results || []) {
+    if (!item.title || !item.description || item.description.length <= 40) continue;
+    if (!esNoticiaDeMexico(item)) continue;
+
+    const urlLimpia = (item.link || '').trim();
+    if (urlLimpia && urlsVistas.has(urlLimpia)) continue;
+
+    const esDuplicadaPorContenido = noticiasFiltradas.some((existente) => {
+      const similitudTitulo = calcularSimilitudTitulos(existente.title, item.title);
+      const mismaDescripcion =
+        normalizarTexto(existente.description).slice(0, 120) ===
+        normalizarTexto(item.description).slice(0, 120);
+
+      return similitudTitulo >= 0.65 || mismaDescripcion;
+    });
+
+    if (esDuplicadaPorContenido) continue;
+
+    if (urlLimpia) urlsVistas.add(urlLimpia);
+
+    noticiasFiltradas.push({
       title: item.title,
       description: item.description,
       url: item.link,
       publishedAt: item.pubDate,
       source: { name: item.source_id || 'Actualidad Fiscal México' },
-      image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length],
-    }));
+      image: item.image_url || imagenesRespaldo[indiceImagen % imagenesRespaldo.length],
+    });
+
+    indiceImagen++;
+  }
+
+  return noticiasFiltradas;
 }
 
 app.get('/api/noticias-sat', async (req, res) => {
