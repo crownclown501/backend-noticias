@@ -112,25 +112,17 @@ app.post('/api/contacto', async (req, res) => {
   }
 });
 
-// --- CACHÉ Y OBTENCIÓN DE NOTICIAS EXCLUSIVAS DE MÉXICO (NEWSDATA.IO) ---
+// --- CACHÉ Y OBTENCIÓN DE NOTICIAS MÉXICO (NEWSDATA.IO) ---
 let noticiasCache = null;
 let ultimaActualizacion = 0;
 let promesaActualizacion = null;
 const TIEMPO_EXPIRACION = 12 * 60 * 60 * 1000;
 
-function normalizarTexto(str = '') {
-  return str
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-}
-
 async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  // Consulta compacta enfocada en contabilidad, reformas fiscales, auditoría, SAT y finanzas en México
-  const terminos = 'SAT OR fiscal OR auditoria OR finanzas OR contabilidad OR RESICO OR CFDI';
+  const terminos = 'SAT OR impuestos OR fiscal OR auditoría OR finanzas OR RESICO OR CFDI';
   const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
 
   const response = await fetch(url);
@@ -150,18 +142,13 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
-  // Exige al menos una referencia clara a México o a su marco fiscal/financiero
-  const senalMexico = /\b(mexico|mexicano|mexicana|mexicanos|mexicanas|sat|shcp|banxico|resico|cfdi|imss|infonavit|cdmx|guadalajara|monterrey|puebla|peso|pesos)\b/i;
-
-  // Bloquea explícitamente referencias a otros países, ciudades o divisas extranjeras
-  const excluirExtranjero = /\b(peru|peruano|peruana|lima|soles|sunat|espana|espanol|madrid|aeat|euro|euros|colombia|colombiano|bogota|dian|argentina|argentino|buenos aires|chile|chileno|santiago|venezuela|caracas|eeuu|estados unidos|irs|dolar|dolares)\b/i;
+  const excluirExtranjero = /\b(españa|madrid|aeat|sunat|dian|irs|euro|euros|colombia|argentina|chile|perú|venezuela)\b/i;
 
   return (data.results || [])
     .filter(item => {
       if (!item.title || !item.description || item.description.length <= 40) return false;
-      const textoPlano = normalizarTexto(`${item.title} ${item.description} ${item.source_id || ''}`);
-      if (excluirExtranjero.test(textoPlano)) return false;
-      return senalMexico.test(textoPlano);
+      const texto = `${item.title} ${item.description}`;
+      return !excluirExtranjero.test(texto);
     })
     .map((item, index) => ({
       title: item.title,
