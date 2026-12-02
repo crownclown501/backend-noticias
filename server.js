@@ -112,7 +112,7 @@ app.post('/api/contacto', async (req, res) => {
   }
 });
 
-// --- CACHÉ Y OBTENCIÓN DE NOTICIAS MÉXICO (NEWSDATA.IO) ---
+// --- CACHÉ Y OBTENCIÓN DE NOTICIAS CONTABLES, FISCALES Y FINANCIERAS DE MÉXICO ---
 let noticiasCache = null;
 let ultimaActualizacion = 0;
 let promesaActualizacion = null;
@@ -158,7 +158,8 @@ function calcularSimilitudTitulos(tituloA, tituloB) {
   return union === 0 ? 0 : interseccion / union;
 }
 
-function esNoticiaDeMexico(item) {
+function esNoticiaContableFiscalMexico(item) {
+  // 1. Verificar campo country si NewsData lo incluye
   if (Array.isArray(item.country) && item.country.length > 0) {
     const paises = item.country.map((c) => String(c).toLowerCase());
     const esMx = paises.some((c) => c === 'mexico' || c === 'mx');
@@ -168,18 +169,39 @@ function esNoticiaDeMexico(item) {
     if (pais !== 'mexico' && pais !== 'mx') return false;
   }
 
-  const excluirExtranjero =
-    /\b(espana|madrid|aeat|sunat|dian|afip|arca|sri|irs|euro|euros|colombia|bogota|argentina|buenos aires|chile|santiago|peru|lima|venezuela|caracas|ecuador|uruguay|bolivia|union europea|bce)\b/i;
+  const textoNormalizado = normalizarTexto(`${item.title || ''} ${item.description || ''}`);
 
-  const texto = `${item.title || ''} ${item.description || ''}`;
-  return !excluirExtranjero.test(texto);
+  // 2. Excluir países, ciudades extranjeras, divisas y entes fiscales de otros países
+  const excluirExtranjero =
+    /\b(brasil|brazil|san pablo|sao paulo|rio de janeiro|espana|madrid|barcelona|aeat|sunat|dian|afip|arca|sri|irs|euro|euros|real brasileno|colombia|bogota|medellin|argentina|buenos aires|chile|santiago|peru|lima|venezuela|caracas|ecuador|quito|uruguay|montevideo|bolivia|paraguay|union europea|bce|reserva federal|fed|wall street|yuma|arizona|texas|california|estados unidos|ee uu|trump|biden|warren buffett)\b/;
+
+  if (excluirExtranjero.test(textoNormalizado)) return false;
+
+  // 3. Excluir notas judiciales/penales donde "fiscal" o "auditoría" no son tributarias/contables
+  const excluirJudicial =
+    /\b(fiscal general|fiscalia|fiscal del ano|tribunal municipal|juez|jueza|homicidio|vinculan a proceso|detenido|carcel|prision)\b/;
+
+  if (excluirJudicial.test(textoNormalizado)) return false;
+
+  // 4. Exigir relevancia en los temas solicitados: contabilidad, reformas fiscales, finanzas, auditorías, leyes y SAT
+  const temaRelevante =
+    /\b(sat|contabilidad|contable|contador|contadores|reforma fiscal|reformas fiscales|fiscal|fiscales|impuesto|impuestos|auditoria|auditorias|auditor|finanzas|financiera|financiero|ley de ingresos|ley del isr|ley del iva|codigo fiscal|cff|miscelanea fiscal|resolucion miscelanea|nif|normas de informacion financiera|resico|cfdi|factura electronica|facturacion|declaracion anual|declaracion mensual|buzon tributario|constancia de situacion fiscal|efirma|e firma|carta porte|complemento de pago|deducciones|deducible|retencion|retenciones|isr|iva|ieps|isan|presupuesto de egresos|paquete economico|hacienda|shcp|prodecon|imcp|asf|auditoria superior)\b/;
+
+  if (!temaRelevante.test(textoNormalizado)) return false;
+
+  // 5. Exigir contexto mexicano explícito (instituciones, leyes o territorio de México)
+  const contextoMexico =
+    /\b(mexico|mexicano|mexicana|mexicanos|mexicanas|sat|shcp|hacienda|resico|cfdi|imss|infonavit|banxico|banco de mexico|condusef|prodecon|imcp|asf|cnbv|cnsf|miscelanea fiscal|ley de ingresos|presupuesto de egresos|paquete economico|codigo fiscal de la federacion|cff|nif|carta porte|buzon tributario|constancia de situacion fiscal|efirma|e firma|uma|salario minimo|peso mexicano|pesos|cdmx|ciudad de mexico|puebla|jalisco|nuevo leon|monterrey|guadalajara|tlaxcala|queretaro|guanajuato|veracruz|yucatan|estado de mexico|edomex|aguascalientes|baja california|campeche|chiapas|chihuahua|coahuila|colima|durango|guerrero|hidalgo|michoacan|morelos|nayarit|oaxaca|quintana roo|san luis potosi|sinaloa|sonora|tabasco|tamaulipas|zacatecas)\b/;
+
+  return contextoMexico.test(textoNormalizado);
 }
 
 async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  const terminos = 'SAT OR impuestos OR fiscal OR auditoría OR finanzas OR RESICO OR CFDI';
+  // Búsqueda alineada a contabilidad, reformas fiscales, finanzas, auditorías, leyes y SAT en México
+  const terminos = 'SAT OR contabilidad OR "reforma fiscal" OR impuestos OR auditoría OR finanzas OR ley';
   const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
 
   const response = await fetch(url);
@@ -205,11 +227,12 @@ async function obtenerNoticiasDeAPI() {
 
   for (const item of data.results || []) {
     if (!item.title || !item.description || item.description.length <= 40) continue;
-    if (!esNoticiaDeMexico(item)) continue;
+    if (!esNoticiaContableFiscalMexico(item)) continue;
 
     const urlLimpia = (item.link || '').trim();
     if (urlLimpia && urlsVistas.has(urlLimpia)) continue;
 
+    // Evita que se repita la misma noticia publicada por diferentes medios
     const esDuplicadaPorContenido = noticiasFiltradas.some((existente) => {
       const similitudTitulo = calcularSimilitudTitulos(existente.title, item.title);
       const mismaDescripcion =
