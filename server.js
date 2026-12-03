@@ -2,33 +2,27 @@ const express = require('express');
 const cors = require('cors');
 const app = express();
 const PORT = process.env.PORT || 3000;
-
 app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json({ limit: '100kb' }));
-
 // --- RATE LIMITING ---
 const rateLimitMap = new Map();
 const LIMITE_PETICIONES = 50;
 const VENTANA_MS = 15 * 60 * 1000;
-
 app.use('/api/', (req, res, next) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   const ahora = Date.now();
   const actual = rateLimitMap.get(ip);
-
   if (!actual || (ahora - actual.start) > VENTANA_MS) {
     rateLimitMap.set(ip, { count: 1, start: ahora });
     return next();
   }
-
   actual.count++;
   if (actual.count > LIMITE_PETICIONES) {
     return res.status(429).json({ error: 'Límite de peticiones excedido.' });
   }
   next();
 });
-
 // --- RUTA DE CONTACTO CON VALIDACIÓN DE reCAPTCHA Y EMAILJS ---
 app.post('/api/contacto', async (req, res) => {
   const { nombre, email, telefono, mensaje, recaptchaToken } = req.body || {};
@@ -36,30 +30,25 @@ app.post('/api/contacto', async (req, res) => {
   if (!nombre || !email || !mensaje) {
     return res.status(400).json({ error: 'Nombre, correo y mensaje son obligatorios.' });
   }
-
-  if (!recaptchaToken) {
+if (!recaptchaToken) {
     return res.status(400).json({ error: 'Token de seguridad requerido.' });
   }
-
   try {
     const RECAPTCHA_SECRET_KEY = process.env.RECAPTCHA_SECRET_KEY;
     if (!RECAPTCHA_SECRET_KEY) {
       console.error('Falta configurar RECAPTCHA_SECRET_KEY en las variables de entorno de Render.');
       return res.status(500).json({ error: 'Error de configuración en el servidor.' });
     }
-
     const params = new URLSearchParams({
       secret: RECAPTCHA_SECRET_KEY,
       response: recaptchaToken,
     });
-
     const recaptchaRes = await fetch('https://www.google.com/recaptcha/api/siteverify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: params.toString(),
     });
     const recaptchaResult = await recaptchaRes.json();
-
     if (
       !recaptchaResult.success ||
       typeof recaptchaResult.score !== 'number' ||
@@ -68,7 +57,6 @@ app.post('/api/contacto', async (req, res) => {
       console.warn('Acción bloqueada por reCAPTCHA. Score:', recaptchaResult.score);
       return res.status(403).json({ error: 'Acción bloqueada por medidas de seguridad antispam.' });
     }
-
     const {
       EMAILJS_SERVICE_ID,
       EMAILJS_TEMPLATE_ID,
@@ -79,7 +67,6 @@ app.post('/api/contacto', async (req, res) => {
     if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY || !EMAILJS_PRIVATE_KEY) {
       return res.status(500).json({ error: 'Faltan credenciales de EmailJS en el servidor.' });
     }
-
     const payload = {
       service_id: EMAILJS_SERVICE_ID,
       template_id: EMAILJS_TEMPLATE_ID,
@@ -92,19 +79,16 @@ app.post('/api/contacto', async (req, res) => {
         Mensaje: String(mensaje).trim(),
       },
     };
-
     const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-
     if (!response.ok) {
       const errorText = await response.text();
       console.error('Error desde EmailJS:', response.status, errorText);
       return res.status(502).json({ error: 'No se pudo enviar el correo en este momento.' });
     }
-
     return res.status(200).json({ success: true, message: 'Correo enviado con éxito.' });
   } catch (error) {
     console.error('Error procesando el contacto:', error);
@@ -117,30 +101,15 @@ let noticiasCache = null;
 let ultimaActualizacion = 0;
 let promesaActualizacion = null;
 const TIEMPO_EXPIRACION = 12 * 60 * 60 * 1000;
-
-function limpiarTituloParaComparar(titulo = '') {
-  return titulo
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\b(el|la|los|las|un|una|unos|unas|de|del|al|en|y|o|a|para|por)\b/g, ' ')
-    .replace(/[^a-z0-9\s]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
-
-  const terminos = 'SAT OR impuestos OR fiscal OR auditoría OR finanzas OR contabilidad OR RESICO OR CFDI';
+ const terminos = 'SAT OR impuestos OR fiscal OR auditoría OR finanzas OR RESICO OR CFDI';
   const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
-
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} al consultar NewsData`);
   }
-
   const data = await response.json();
   if (data.status === 'error') {
     console.error('Detalle error NewsData:', data.results || data.message);
@@ -152,54 +121,27 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=800&q=80',
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
-
-  // Excluye países extranjeros y temas ajenos (como fiscalía penal/juzgados o finanzas de otros países)
-  const excluirExtranjero =
-    /\b(espana|españa|madrid|aeat|sunat|dian|irs|euro|euros|colombia|argentina|chile|peru|perú|venezuela|brasil|brazil|san pablo|estados unidos|ee\.?\s*uu\.?|yuma|arizona|warren buffett|fiscal general|fiscalia|fiscalía|juez)\b/i;
-
-  // Verifica que el tema encaje en contabilidad, reformas fiscales, finanzas, auditorías, leyes o SAT en México
-  const temaContableFiscalMx =
-    /\b(sat|contabilidad|contable|fiscal|fiscales|impuesto|impuestos|reforma|ley|leyes|auditoria|auditoría|finanzas|financiero|financiera|resico|cfdi|shcp|hacienda|mexico|méxico|presupuesto|declaracion|declaración|iva|isr)\b/i;
-
-  const vistos = new Set();
-  const resultado = [];
-
-  for (const item of data.results || []) {
-    if (!item.title || !item.description || item.description.length <= 40) continue;
-
-    const texto = `${item.title} ${item.description}`;
-    if (excluirExtranjero.test(texto)) continue;
-    if (!temaContableFiscalMx.test(texto)) continue;
-
-    const claveTitulo = limpiarTituloParaComparar(item.title);
-    const claveUrl = (item.link || '').trim();
-
-    if ((claveTitulo && vistos.has(claveTitulo)) || (claveUrl && vistos.has(claveUrl))) {
-      continue;
-    }
-
-    if (claveTitulo) vistos.add(claveTitulo);
-    if (claveUrl) vistos.add(claveUrl);
-
-    resultado.push({
+  const excluirExtranjero = /\b(españa|madrid|aeat|sunat|dian|irs|euro|euros|colombia|argentina|chile|perú|venezuela)\b/i;
+  return (data.results || [])
+    .filter(item => {
+      if (!item.title || !item.description || item.description.length <= 40) return false;
+      const texto = `${item.title} ${item.description}`;
+      return !excluirExtranjero.test(texto);
+    })
+    .map((item, index) => ({
       title: item.title,
       description: item.description,
       url: item.link,
       publishedAt: item.pubDate,
       source: { name: item.source_id || 'Actualidad Fiscal México' },
-      image: item.image_url || imagenesRespaldo[resultado.length % imagenesRespaldo.length],
-    });
-  }
-
-  return resultado;
+      image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length],
+    }));
 }
-
 app.get('/api/noticias-sat', async (req, res) => {
   const ahora = Date.now();
   if (noticiasCache && (ahora - ultimaActualizacion) < TIEMPO_EXPIRACION) {
     return res.json(noticiasCache);
   }
-
   if (!promesaActualizacion) {
     promesaActualizacion = obtenerNoticiasDeAPI()
       .then((articles) => {
@@ -213,7 +155,6 @@ app.get('/api/noticias-sat', async (req, res) => {
         promesaActualizacion = null;
       });
   }
-
   try {
     const articles = await promesaActualizacion;
     return res.json(articles.length > 0 ? articles : (noticiasCache || []));
@@ -222,11 +163,9 @@ app.get('/api/noticias-sat', async (req, res) => {
     return res.json(noticiasCache || []);
   }
 });
-
 app.get('/', (req, res) => {
   res.send('Backend de Huerta Díaz Activo y Seguro');
 });
-
 app.listen(PORT, () => {
   console.log(`Servidor backend corriendo en el puerto ${PORT}`);
 });
