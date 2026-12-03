@@ -136,7 +136,7 @@ app.post('/api/contacto', async (req, res) => {
   }
 });
 
-// --- CACHÉ Y OBTENCIÓN DE NOTICIAS MÉXICO (NEWSDATA.IO) ---
+// --- CACHÉ Y OBTENCIÓN DE NOTICIAS MÉXICO Y ESPAÑA (NEWSDATA.IO) ---
 let noticiasCache = null;
 let ultimaActualizacion = 0;
 let promesaActualizacion = null;
@@ -146,9 +146,8 @@ async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  // Máximo 100 caracteres, sin paréntesis anidados para mantener compatibilidad con /api/1/latest
-  const terminos = 'SAT OR CFDI OR impuestos OR "reforma fiscal" OR contabilidad OR auditoría OR fiscal OR RESICO';
-  const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
+  const terminos = 'SAT OR CFDI OR RESICO OR SHCP OR AEAT OR impuestos OR "reforma fiscal" OR contabilidad';
+  const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx,es&language=es&category=business&removeduplicate=1`;
 
   const response = await fetchConTimeout(url);
   if (!response.ok) {
@@ -169,13 +168,28 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
-  const excluirExtranjero = /\b(españa|madrid|aeat|sunat|dian|irs|euro|euros|colombia|argentina|chile|perú|venezuela)\b/i;
+  // Excluye otros países y organismos fiscales externos (permitiendo México y España)
+  const excluirOtrosPaises = /\b(sunat|dian|irs|sii|afip|seniat|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|honduras|el salvador|nicaragua|costa rica|panamá|panama|cuba|república dominicana|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|brasil|francia|alemania|italia|reino unido|china|japón|japon|rusia|canadá|canada)\b/i;
+
+  // Siglas e instituciones fiscales exclusivas de México o España
+  const esTemaMxOEsDirecto = /\b(sat|cfdi|resico|shcp|prodecon|imss|infonavit|banxico|miscelánea fiscal|buzón tributario|aeat|agencia tributaria|irpf|verifactu|autónomos|hacienda española)\b/i;
+
+  // Contexto geográfico o económico de México o España
+  const mencionaMxOEs = /\b(méxico|mexico|mexicano|mexicana|mexicanos|cdmx|ciudad de méxico|pesos|mdp|paquete económico|declaración anual|españa|espana|español|española|españoles|madrid|barcelona|valencia|sevilla|euros|declaración de la renta|moncloa)\b/i;
 
   return (data.results || [])
     .filter(item => {
       if (!item || !item.title || !item.link) return false;
       const texto = `${item.title} ${item.description || ''}`;
-      return !excluirExtranjero.test(texto);
+
+      // 1. Descarta notas sobre otros países
+      if (excluirOtrosPaises.test(texto)) return false;
+
+      // 2. Pasa directo si menciona figuras fiscales de México o España
+      if (esTemaMxOEsDirecto.test(texto)) return true;
+
+      // 3. Si entró por términos genéricos ("impuestos", "contabilidad"), exige contexto de México o España
+      return mencionaMxOEs.test(texto);
     })
     .map((item, index) => ({
       title: item.title,
@@ -185,7 +199,7 @@ async function obtenerNoticiasDeAPI() {
           : 'Consulta la nota completa para conocer los detalles fiscales y contables.',
       url: item.link,
       publishedAt: item.pubDate,
-      source: { name: item.source_name || item.source_id || 'Actualidad Fiscal México' },
+      source: { name: item.source_name || item.source_id || 'Actualidad Fiscal' },
       image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length],
     }));
 }
