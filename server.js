@@ -136,7 +136,7 @@ app.post('/api/contacto', async (req, res) => {
   }
 });
 
-// --- CACHÉ Y OBTENCIÓN DE NOTICIAS MÉXICO Y ESPAÑA (NEWSDATA.IO) ---
+// --- CACHÉ Y OBTENCIÓN DE NOTICIAS MÉXICO (NEWSDATA.IO) ---
 let noticiasCache = null;
 let ultimaActualizacion = 0;
 let promesaActualizacion = null;
@@ -146,8 +146,9 @@ async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  const terminos = 'SAT OR CFDI OR RESICO OR SHCP OR AEAT OR impuestos OR "reforma fiscal" OR contabilidad';
-  const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx,es&language=es&category=business&removeduplicate=1`;
+  // Términos alineados a Contabilidad, Auditoría, Fiscal y Nóminas en México (<= 100 caracteres)
+  const terminos = 'SAT OR CFDI OR RESICO OR SHCP OR IMSS OR INFONAVIT OR impuestos OR fiscal OR contabilidad OR auditoría';
+  const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
 
   const response = await fetchConTimeout(url);
   if (!response.ok) {
@@ -168,40 +169,52 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
-  // Excluye otros países y organismos fiscales externos (permitiendo México y España)
-  const excluirOtrosPaises = /\b(sunat|dian|irs|sii|afip|seniat|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|honduras|el salvador|nicaragua|costa rica|panamá|panama|cuba|república dominicana|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|brasil|francia|alemania|italia|reino unido|china|japón|japon|rusia|canadá|canada)\b/i;
+  // Bloquea cualquier nota de España, EE. UU., Latinoamérica u otros países
+  const excluirExtranjero = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|warren buffett|bill gates)\b/i;
 
-  // Siglas e instituciones fiscales exclusivas de México o España
-  const esTemaMxOEsDirecto = /\b(sat|cfdi|resico|shcp|prodecon|imss|infonavit|banxico|miscelánea fiscal|buzón tributario|aeat|agencia tributaria|irpf|verifactu|autónomos|hacienda española)\b/i;
+  // Siglas e instituciones fiscales/laborales exclusivas de México
+  const esTemaMxDirecto = /\b(sat|cfdi|resico|shcp|prodecon|imss|infonavit|banxico|miscelánea fiscal|buzón tributario|declaración anual|salario mínimo|aguinaldo|ptu|reparto de utilidades|constancia de situación fiscal)\b/i;
 
-  // Contexto geográfico o económico de México o España
-  const mencionaMxOEs = /\b(méxico|mexico|mexicano|mexicana|mexicanos|cdmx|ciudad de méxico|pesos|mdp|paquete económico|declaración anual|españa|espana|español|española|españoles|madrid|barcelona|valencia|sevilla|euros|declaración de la renta|moncloa)\b/i;
+  // Contexto económico o gubernamental mexicano para términos generales ("impuestos", "auditoría", "contabilidad")
+  const mencionaMexico = /\b(méxico|mexico|mexicano|mexicana|mexicanos|cdmx|ciudad de méxico|pesos|mdp|paquete económico|senado|diputados|sheinbaum|hacienda|contribuyentes|pymes|empresas)\b/i;
 
-  return (data.results || [])
-    .filter(item => {
-      if (!item || !item.title || !item.link) return false;
+  const resultadosCrudos = (data.results || []).filter(item => item && item.title && item.link);
+
+  // Filtro estricto: solo México y temas contables/fiscales/nómina/auditoría
+  const filtradas = resultadosCrudos.filter(item => {
+    const texto = `${item.title} ${item.description || ''}`;
+    if (excluirExtranjero.test(texto)) return false;
+    if (esTemaMxDirecto.test(texto)) return true;
+    return mencionaMexico.test(texto);
+  });
+
+  // Si hay pocas notas tras el filtro estricto, rellena con otras notas no extranjeras del mismo lote
+  // para evitar que el carrusel infinito deje huecos en pantalla
+  let seleccionadas = [...filtradas];
+  if (seleccionadas.length < 6) {
+    const urlsYaIncluidas = new Set(seleccionadas.map(item => item.link));
+    for (const item of resultadosCrudos) {
+      if (seleccionadas.length >= 8) break;
+      if (urlsYaIncluidas.has(item.link)) continue;
       const texto = `${item.title} ${item.description || ''}`;
+      if (!excluirExtranjero.test(texto)) {
+        seleccionadas.push(item);
+        urlsYaIncluidas.add(item.link);
+      }
+    }
+  }
 
-      // 1. Descarta notas sobre otros países
-      if (excluirOtrosPaises.test(texto)) return false;
-
-      // 2. Pasa directo si menciona figuras fiscales de México o España
-      if (esTemaMxOEsDirecto.test(texto)) return true;
-
-      // 3. Si entró por términos genéricos ("impuestos", "contabilidad"), exige contexto de México o España
-      return mencionaMxOEs.test(texto);
-    })
-    .map((item, index) => ({
-      title: item.title,
-      description:
-        item.description && item.description.trim().length > 0
-          ? item.description
-          : 'Consulta la nota completa para conocer los detalles fiscales y contables.',
-      url: item.link,
-      publishedAt: item.pubDate,
-      source: { name: item.source_name || item.source_id || 'Actualidad Fiscal' },
-      image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length],
-    }));
+  return seleccionadas.map((item, index) => ({
+    title: item.title,
+    description:
+      item.description && item.description.trim().length > 0
+        ? item.description
+        : 'Consulta la nota completa para conocer los detalles fiscales, contables y empresariales en México.',
+    url: item.link,
+    publishedAt: item.pubDate,
+    source: { name: item.source_name || item.source_id || 'Actualidad Fiscal México' },
+    image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length],
+  }));
 }
 
 app.get('/api/noticias-sat', async (req, res) => {
