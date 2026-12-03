@@ -146,9 +146,9 @@ async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  // Términos alineados a Contabilidad, Auditoría, Fiscal y Nóminas en México (<= 100 caracteres)
-  const terminos = 'SAT OR CFDI OR RESICO OR SHCP OR IMSS OR INFONAVIT OR impuestos OR fiscal OR contabilidad OR auditoría';
-  const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
+  // 88 caracteres (respetando el límite máximo de 100 caracteres de NewsData)
+  const terminos = 'SAT OR CFDI OR RESICO OR SHCP OR IMSS OR impuestos OR fiscal OR contabilidad OR auditoría';
+  const url = `https://newsdata.io/api/1/latest?apikey=${encodeURIComponent(API_KEY)}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
 
   const response = await fetchConTimeout(url);
   if (!response.ok) {
@@ -158,8 +158,14 @@ async function obtenerNoticiasDeAPI() {
   }
 
   const data = await response.json();
+  console.log('NewsData respuesta:', {
+    status: data.status,
+    totalResults: data.totalResults,
+    recibidos: Array.isArray(data.results) ? data.results.length : 0,
+  });
+
   if (data.status === 'error') {
-    console.error('Detalle error NewsData:', data.results || data.message);
+    console.error('Detalle error NewsData:', JSON.stringify(data.results || data.message || data));
     throw new Error('Error en respuesta de NewsData');
   }
 
@@ -169,18 +175,12 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
-  // Bloquea cualquier nota de España, EE. UU., Latinoamérica u otros países
   const excluirExtranjero = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|warren buffett|bill gates)\b/i;
-
-  // Siglas e instituciones fiscales/laborales exclusivas de México
   const esTemaMxDirecto = /\b(sat|cfdi|resico|shcp|prodecon|imss|infonavit|banxico|miscelánea fiscal|buzón tributario|declaración anual|salario mínimo|aguinaldo|ptu|reparto de utilidades|constancia de situación fiscal)\b/i;
-
-  // Contexto económico o gubernamental mexicano para términos generales ("impuestos", "auditoría", "contabilidad")
   const mencionaMexico = /\b(méxico|mexico|mexicano|mexicana|mexicanos|cdmx|ciudad de méxico|pesos|mdp|paquete económico|senado|diputados|sheinbaum|hacienda|contribuyentes|pymes|empresas)\b/i;
 
   const resultadosCrudos = (data.results || []).filter(item => item && item.title && item.link);
 
-  // Filtro estricto: solo México y temas contables/fiscales/nómina/auditoría
   const filtradas = resultadosCrudos.filter(item => {
     const texto = `${item.title} ${item.description || ''}`;
     if (excluirExtranjero.test(texto)) return false;
@@ -188,8 +188,6 @@ async function obtenerNoticiasDeAPI() {
     return mencionaMexico.test(texto);
   });
 
-  // Si hay pocas notas tras el filtro estricto, rellena con otras notas no extranjeras del mismo lote
-  // para evitar que el carrusel infinito deje huecos en pantalla
   let seleccionadas = [...filtradas];
   if (seleccionadas.length < 6) {
     const urlsYaIncluidas = new Set(seleccionadas.map(item => item.link));
