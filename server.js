@@ -99,7 +99,7 @@ async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  const query = 'SAT OR CFDI OR RESICO OR SHCP OR IMSS OR impuestos OR fiscal OR contabilidad OR auditoría';
+  const query = 'SAT OR CFDI OR RESICO OR SHCP OR IMSS OR INFONAVIT OR impuestos OR contabilidad OR auditoría';
   const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(query)}&country=mx&language=es&removeduplicate=1`;
   const response = await fetch(url);
   const data = await response.json();
@@ -116,31 +116,20 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80'
   ];
 
-  const excluirExtranjero = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|brasil|brasileño|brasileña|são paulo|sao paulo|san pablo|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca)\b/i;
-  const esTemaMx = /\b(sat|cfdi|resico|shcp|prodecon|imss|infonavit|banxico|miscelánea fiscal|buzón tributario|declaración anual|salario mínimo|aguinaldo|ptu|méxico|mexico|mexicano|mexicana|cdmx|pesos|mdp|paquete económico|hacienda|contribuyentes)\b/i;
+  // Excluye otros países, nota roja/delitos, fiscalía penal y bloqueos/marchas viales
+  const excluirRuido = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|brasil|brasileño|brasileña|são paulo|sao paulo|san pablo|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|cártel|cartel|sangre|criminalidad|fiscal general|fiscalía|fiscalia|marcha|calles cerradas|bloqueo|bloqueos|rutas|tráfico|trafico|asesinato|homicidio|delito|narco|sexual|denunciados|peramato)\b/i;
 
-  const validas = (data.results || []).filter(
-    item => item.title && item.description && item.description.length > 40
-  );
+  // Temas reales para contabilidad, auditoría, consultoría, nóminas y fiscal en México
+  const relevanciaContableFiscal = /\b(sat|cfdi|resico|shcp|hacienda|impuestos|isr|iva|ieps|imss|infonavit|afore|pensión|pensiones|jubilados|aguinaldo|ptu|nómina|nomina|salario mínimo|contabilidad|contador|contadores|auditoría|auditoria|estados financieros|control interno|declaración anual|buzón tributario|paquete económico|presupuesto|deuda pública|contribuyentes|empresas|pymes)\b/i;
 
-  // Prioriza notas confirmadas de México sin menciones extranjeras
-  const soloMexico = validas.filter(item => {
+  const filtradas = (data.results || []).filter(item => {
+    if (!item || !item.title || !item.description || item.description.length <= 40) return false;
     const texto = `${item.title} ${item.description}`;
-    return !excluirExtranjero.test(texto) && esTemaMx.test(texto);
+    if (excluirRuido.test(texto)) return false;
+    return relevanciaContableFiscal.test(texto);
   });
 
-  // Si quedaron menos de 10, completa con otras notas del lote que no sean de otro país
-  const seleccionadas = [...soloMexico];
-  for (const item of validas) {
-    if (seleccionadas.length >= 10) break;
-    if (seleccionadas.includes(item)) continue;
-    const texto = `${item.title} ${item.description}`;
-    if (!excluirExtranjero.test(texto)) {
-      seleccionadas.push(item);
-    }
-  }
-
-  return seleccionadas.slice(0, 10).map((item, index) => ({
+  return filtradas.slice(0, 10).map((item, index) => ({
     title: item.title,
     description: item.description,
     url: item.link,
