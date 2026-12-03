@@ -146,9 +146,9 @@ async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  // 88 caracteres (respetando el límite máximo de 100 caracteres de NewsData)
+  // 88 caracteres (límite de NewsData: 100). Sin category=business para no perder notas del SAT/IMSS en otras categorías
   const terminos = 'SAT OR CFDI OR RESICO OR SHCP OR IMSS OR impuestos OR fiscal OR contabilidad OR auditoría';
-  const url = `https://newsdata.io/api/1/latest?apikey=${encodeURIComponent(API_KEY)}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
+  const url = `https://newsdata.io/api/1/latest?apikey=${encodeURIComponent(API_KEY)}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&removeduplicate=1`;
 
   const response = await fetchConTimeout(url);
   if (!response.ok) {
@@ -175,7 +175,7 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
- const excluirExtranjero = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|brasil|brasileño|brasileña|são paulo|sao paulo|san pablo|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|warren buffett|bill gates)\b/i;
+  const excluirExtranjero = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|brasil|brasileño|brasileña|são paulo|sao paulo|san pablo|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|warren buffett|bill gates)\b/i;
   const esTemaMxDirecto = /\b(sat|cfdi|resico|shcp|prodecon|imss|infonavit|banxico|miscelánea fiscal|buzón tributario|declaración anual|salario mínimo|aguinaldo|ptu|reparto de utilidades|constancia de situación fiscal)\b/i;
   const mencionaMexico = /\b(méxico|mexico|mexicano|mexicana|mexicanos|cdmx|ciudad de méxico|pesos|mdp|paquete económico|senado|diputados|sheinbaum|hacienda|contribuyentes|pymes|empresas)\b/i;
 
@@ -189,10 +189,10 @@ async function obtenerNoticiasDeAPI() {
   });
 
   let seleccionadas = [...filtradas];
-  if (seleccionadas.length < 6) {
+  if (seleccionadas.length < 8) {
     const urlsYaIncluidas = new Set(seleccionadas.map(item => item.link));
     for (const item of resultadosCrudos) {
-      if (seleccionadas.length >= 8) break;
+      if (seleccionadas.length >= 10) break;
       if (urlsYaIncluidas.has(item.link)) continue;
       const texto = `${item.title} ${item.description || ''}`;
       if (!excluirExtranjero.test(texto)) {
@@ -202,7 +202,7 @@ async function obtenerNoticiasDeAPI() {
     }
   }
 
-  return seleccionadas.map((item, index) => ({
+  return seleccionadas.slice(0, 10).map((item, index) => ({
     title: item.title,
     description:
       item.description && item.description.trim().length > 0
@@ -214,7 +214,6 @@ async function obtenerNoticiasDeAPI() {
     image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length],
   }));
 }
-
 app.get('/api/noticias-sat', async (req, res) => {
   const ahora = Date.now();
   if (noticiasCache && (ahora - ultimaActualizacion) < TIEMPO_EXPIRACION) {
