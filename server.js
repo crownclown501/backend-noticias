@@ -175,7 +175,7 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
-  const excluirExtranjero = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|warren buffett|bill gates)\b/i;
+ const excluirExtranjero = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|brasil|brasileño|brasileña|são paulo|sao paulo|san pablo|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|warren buffett|bill gates)\b/i;
   const esTemaMxDirecto = /\b(sat|cfdi|resico|shcp|prodecon|imss|infonavit|banxico|miscelánea fiscal|buzón tributario|declaración anual|salario mínimo|aguinaldo|ptu|reparto de utilidades|constancia de situación fiscal)\b/i;
   const mencionaMexico = /\b(méxico|mexico|mexicano|mexicana|mexicanos|cdmx|ciudad de méxico|pesos|mdp|paquete económico|senado|diputados|sheinbaum|hacienda|contribuyentes|pymes|empresas)\b/i;
 
