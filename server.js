@@ -99,7 +99,8 @@ async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  const query = 'SAT OR CFDI OR RESICO OR SHCP OR IMSS OR INFONAVIT OR impuestos OR contabilidad OR auditoría';
+  // 92 caracteres (respeta el límite de 100 de NewsData) cubriendo SAT, CFDI, impuestos, reforma fiscal, auditoría y contabilidad
+  const query = 'SAT OR CFDI OR impuestos OR "reforma fiscal" OR auditoría OR contabilidad OR RESICO OR SHCP';
   const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(query)}&country=mx&language=es&removeduplicate=1`;
   const response = await fetch(url);
   const data = await response.json();
@@ -116,27 +117,28 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80'
   ];
 
-  // Excluye otros países, nota roja/delitos, fiscalía penal y bloqueos/marchas viales
-  const excluirRuido = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|brasil|brasileño|brasileña|são paulo|sao paulo|san pablo|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|cártel|cartel|sangre|criminalidad|fiscal general|fiscalía|fiscalia|marcha|calles cerradas|bloqueo|bloqueos|rutas|tráfico|trafico|asesinato|homicidio|delito|narco|sexual|denunciados|peramato)\b/i;
+  // Excluye otros países, salud/vacunas, nota roja/delitos, fiscalía penal y marchas/protestas
+  const excluirRuido = /\b(españa|espana|madrid|barcelona|asturiano|mercadona|aeat|hacienda española|sunat|dian|irs|sii|afip|seniat|euro|euros|colombia|argentina|chile|perú|peru|venezuela|ecuador|bolivia|uruguay|paraguay|guatemala|brasil|brasileño|brasileña|são paulo|sao paulo|san pablo|estados unidos|ee\.?\s?uu\.?|usa|trump|biden|casa blanca|vacuna|vacunación|vacunacion|influenza|covid|neumococo|issea|hospital|médico|medico|salud|cártel|cartel|sangre|criminalidad|fiscal general|fiscalía|fiscalia|marcha|protesta|protestas|calles cerradas|bloqueo|bloqueos|asesinato|homicidio|delito|narco|sexual|denunciados)\b/i;
 
-  // Temas reales para contabilidad, auditoría, consultoría, nóminas y fiscal en México
-  const relevanciaContableFiscal = /\b(sat|cfdi|resico|shcp|hacienda|impuestos|isr|iva|ieps|imss|infonavit|afore|pensión|pensiones|jubilados|aguinaldo|ptu|nómina|nomina|salario mínimo|contabilidad|contador|contadores|auditoría|auditoria|estados financieros|control interno|declaración anual|buzón tributario|paquete económico|presupuesto|deuda pública|contribuyentes|empresas|pymes)\b/i;
+  // Temas de auditoría, reformas fiscales, contabilidad, consultoría y nóminas en México
+  const relevanciaContableFiscal = /\b(sat|cfdi|resico|shcp|hacienda|impuestos|isr|iva|ieps|reforma fiscal|miscelánea fiscal|miscelanea fiscal|código fiscal|codigo fiscal|deducciones|estímulos fiscales|estimulos fiscales|auditoría|auditoria|auditoría fiscal|auditoria fiscal|estados financieros|control interno|auditoría gubernamental|auditoria gubernamental|fiscalización|fiscalizacion|revisión fiscal|revision fiscal|imss|infonavit|afore|pensión|pensiones|jubilados|aguinaldo|ptu|nómina|nomina|salario mínimo|contabilidad|contador|contadores|conciliación|declaración anual|buzón tributario|paquete económico|presupuesto|deuda pública|contribuyentes|empresas|pymes|consultoría)\b/i;
 
-  const filtradas = (data.results || []).filter(item => {
-    if (!item || !item.title || !item.description || item.description.length <= 40) return false;
-    const texto = `${item.title} ${item.description}`;
-    if (excluirRuido.test(texto)) return false;
-    return relevanciaContableFiscal.test(texto);
-  });
-
-  return filtradas.slice(0, 10).map((item, index) => ({
-    title: item.title,
-    description: item.description,
-    url: item.link,
-    publishedAt: item.pubDate,
-    source: { name: item.source_id || 'Actualidad Fiscal' },
-    image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length]
-  }));
+  return (data.results || [])
+    .filter(item => {
+      if (!item || !item.title || !item.description || item.description.length <= 40) return false;
+      const texto = `${item.title} ${item.description}`;
+      if (excluirRuido.test(texto)) return false;
+      return relevanciaContableFiscal.test(texto);
+    })
+    .slice(0, 10)
+    .map((item, index) => ({
+      title: item.title,
+      description: item.description,
+      url: item.link,
+      publishedAt: item.pubDate,
+      source: { name: item.source_id || 'Actualidad Fiscal' },
+      image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length]
+    }));
 }
 
 app.get('/api/noticias-sat', async (req, res) => {
