@@ -1,6 +1,5 @@
 const express = require('express');
 const cors = require('cors');
-
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -27,7 +26,6 @@ app.use('/api/', (req, res, next) => {
   if (actual.count > LIMITE_PETICIONES) {
     return res.status(429).json({ error: 'Límite de peticiones excedido.' });
   }
-
   next();
 });
 
@@ -60,8 +58,8 @@ app.post('/api/contacto', async (req, res) => {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: params.toString(),
     });
-
     const recaptchaResult = await recaptchaRes.json();
+
     if (
       !recaptchaResult.success ||
       typeof recaptchaResult.score !== 'number' ||
@@ -114,33 +112,18 @@ app.post('/api/contacto', async (req, res) => {
   }
 });
 
-// --- UTILIDADES Y CACHÉ DE NOTICIAS MÉXICO (NEWSDATA.IO) ---
+// --- CACHÉ Y OBTENCIÓN DE NOTICIAS MÉXICO (NEWSDATA.IO) ---
 let noticiasCache = null;
 let ultimaActualizacion = 0;
 let promesaActualizacion = null;
 const TIEMPO_EXPIRACION = 12 * 60 * 60 * 1000;
 
-function limpiarTexto(texto = '') {
-  return texto
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 async function obtenerNoticiasDeAPI() {
   const API_KEY = process.env.NEWSDATA_API_KEY;
   if (!API_KEY) throw new Error('Falta API Key de NewsData');
 
-  const terminos =
-    'SAT OR CFDI OR impuestos OR "reforma fiscal" OR contabilidad OR ((auditoría OR finanzas) AND fiscal)';
-
-  const url =
-    `https://newsdata.io/api/2/news?apikey=${encodeURIComponent(API_KEY)}` +
-    `&qInTitle=${encodeURIComponent(terminos)}` +
-    `&country=mx&language=es&removeduplicate=1`;
+  const terminos = 'SAT OR impuestos OR fiscal OR auditoría OR finanzas OR RESICO OR CFDI';
+  const url = `https://newsdata.io/api/1/latest?apikey=${API_KEY}&qInTitle=${encodeURIComponent(terminos)}&country=mx&language=es&category=business&removeduplicate=1`;
 
   const response = await fetch(url);
   if (!response.ok) {
@@ -159,54 +142,22 @@ async function obtenerNoticiasDeAPI() {
     'https://images.unsplash.com/photo-1586486855514-8c633cc6fd38?auto=format&fit=crop&w=800&q=80',
   ];
 
-  const excluirRuido =
-    /\b(espana|madrid|aeat|sunat|dian|irs|euro|euros|colombia|argentina|chile|peru|venezuela|bolivia|ecuador|uruguay|union europea|quiebra|bancarrota|asf|auditoria superior)\b/i;
+  const excluirExtranjero = /\b(españa|madrid|aeat|sunat|dian|irs|euro|euros|colombia|argentina|chile|perú|venezuela)\b/i;
 
-  const titulosVistos = new Set();
-  const urlsVistas = new Set();
-  const resultado = [];
-
-  for (const item of data.results || []) {
-    if (!item.title || !item.description || item.description.length <= 40 || !item.link) {
-      continue;
-    }
-
-    const paises = Array.isArray(item.country)
-      ? item.country.map((c) => limpiarTexto(c))
-      : item.country
-      ? [limpiarTexto(item.country)]
-      : [];
-
-    if (paises.length > 0 && !paises.includes('mexico') && !paises.includes('mx')) {
-      continue;
-    }
-
-    const texto = limpiarTexto(`${item.title} ${item.description}`);
-    if (excluirRuido.test(texto)) {
-      continue;
-    }
-
-    const claveTitulo = limpiarTexto(item.title);
-    const claveUrl = item.link.trim().toLowerCase().split('?')[0];
-
-    if (titulosVistos.has(claveTitulo) || urlsVistas.has(claveUrl)) {
-      continue;
-    }
-
-    titulosVistos.add(claveTitulo);
-    urlsVistas.add(claveUrl);
-
-    resultado.push({
-      title: item.title.trim(),
-      description: item.description.trim(),
+  return (data.results || [])
+    .filter(item => {
+      if (!item.title || !item.description || item.description.length <= 40) return false;
+      const texto = `${item.title} ${item.description}`;
+      return !excluirExtranjero.test(texto);
+    })
+    .map((item, index) => ({
+      title: item.title,
+      description: item.description,
       url: item.link,
       publishedAt: item.pubDate,
       source: { name: item.source_id || 'Actualidad Fiscal México' },
-      image: item.image_url || imagenesRespaldo[resultado.length % imagenesRespaldo.length],
-    });
-  }
-
-  return resultado;
+      image: item.image_url || imagenesRespaldo[index % imagenesRespaldo.length],
+    }));
 }
 
 app.get('/api/noticias-sat', async (req, res) => {
